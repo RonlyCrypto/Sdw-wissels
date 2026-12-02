@@ -348,6 +348,9 @@ table.g.ged td.m.lo{color:#e5484d}
 .gerr{margin:0;color:#e5484d;font-weight:600}
 .gwarn{margin:0;color:#d97706;font-weight:600}
 #gedsave:disabled{opacity:.4;cursor:not-allowed}
+.mcard.cancelled{opacity:.75}
+.mcard.cancelled .mtitle span{text-decoration:line-through}
+.badge.off{background:#b42318}
 </style>
 
 </head>
@@ -421,7 +424,7 @@ table.g.ged td.m.lo{color:#e5484d}
   <button type="button" class="btn big primary" id="updgo">↻ Vernieuwen</button><button type="button" class="linkbtn" id="updlater" style="margin:0 auto">Later</button></div></div>
 
 <script>
-const APP_VERSION="3.11.0";
+const APP_VERSION="3.12.0";
 const SB_URL="https://xvbxblezdewayrkidvrv.supabase.co", SB_KEY="sb_publishable_CqCiRFKwnTboZFvn4Aqoaw_b6nBgzgu";
 const NEW_HOME="https://sdw-wissels.vercel.app/";
 const PAGE_URL=location.hostname.endsWith("vercel.app")?location.origin+"/":NEW_HOME;
@@ -467,7 +470,8 @@ function setSync(st){const el=$("#sync");if(el){el.textContent=st==="live"?"● 
 /* ---------- data ---------- */
 const isStaff=()=>!!DATA&&(DATA.me.role==="manager"||DATA.me.role==="coach");
 const isMgr=()=>!!DATA&&DATA.me.role==="manager";
-const canEdit=(m)=>{m=m||curMatch();return isStaff()&&!!m&&!m.closed};
+const isCancelled=m=>!!(m&&m.state&&m.state.cancelled);
+const canEdit=(m)=>{m=m||curMatch();return isStaff()&&!!m&&!m.closed&&!isCancelled(m)};
 const isAdmin=()=>!!DATA&&!DATA.pending&&!!DATA.me.is_admin;
 const settings=()=>(DATA&&DATA.team.settings)||{};
 // onderdelen die de beheerder per team aan of uit zet
@@ -487,7 +491,7 @@ function nameOf(id){if(isGuest(id)){const l=loans().find(x=>x.gid===id);return l
   const dup=pl.some(o=>!o.gone&&o.id!==id&&(o.name.trim().split(/\s+/)[0]||"").toLowerCase()===f.toLowerCase());
   return dup&&parts.length>1?f+" "+parts[parts.length-1][0].toUpperCase()+".":f}
 const isStar=id=>isStaff()&&!!S&&S.pair[0]!==S.pair[1]&&S.pair.includes(id);
-function pickDefault(){const t=todayStr(),ms=matches();const up=ms.filter(m=>m.match_date>=t);return (up[0]||ms[ms.length-1]||{}).id||null}
+function pickDefault(){const t=todayStr(),ms=matches();const up=ms.filter(m=>m.match_date>=t&&!isCancelled(m));return (up[0]||ms[ms.length-1]||{}).id||null}
 function ensureCur(){if(!curMatch())CUR=pickDefault();if(!VIEW)ls.set(CURKEY,CUR)}
 function buildS(){const m=curMatch();if(!m){S=null;return}
   const st=m.state||{},set=settings();
@@ -495,15 +499,15 @@ function buildS(){const m=curMatch();if(!m){S=null;return}
       .concat(loans().filter(l=>l.dir==="in"&&l.match_id===m.id&&l.status==="approved").map(l=>({id:l.gid,name:l.player_name,canKeep:false,present:m.attendance[l.gid]!==false,guest:true}))),
     pair:(set.pair||[]).slice(0,2),fieldSize:set.fieldSize||6,subMode:set.subMode||"5min",pairEnd:+set.pairEnd||0,
     keeperPick:(st.keeperPick||[null,null,null,null]).slice(),plan:st.plan||null,done:(st.done||[]).slice(),
-    live:Object.assign({elapsed:0,startedAt:null,stopAt:null},st.live||{}),locked:!!st.locked,prev:st.prev||null}}
+    live:Object.assign({elapsed:0,startedAt:null,stopAt:null},st.live||{}),locked:!!st.locked,prev:st.prev||null,cancelled:!!st.cancelled}}
 function matchTitle(m){const me=DATA.team.name,op=m.opponent||"tegenstander";return m.home?`${me} – ${op}`:`${op} – ${me}`}
 function score(m){const g=m.goals||[];const w=g.filter(x=>x.side==="wij").length,z=g.filter(x=>x.side==="zij").length;return m.home?[w,z]:[z,w]}
-function played(m){const t=todayStr();if(m.match_date<t)return true;const l=m.state&&m.state.live;return m.match_date===t&&((l&&l.elapsed>=END)||(m.goals||[]).length>0)}
+function played(m){if(isCancelled(m))return false;const t=todayStr();if(m.match_date<t)return true;const l=m.state&&m.state.live;return m.match_date===t&&((l&&l.elapsed>=END)||(m.goals||[]).length>0)}
 
 /* planner state -> server */
 let pending=null,pushT=null,pushing=false;
 function save(){if(!canEdit()||!S)return;const m=curMatch();if(!m)return;localSeq++;
-  m.state={keeperPick:S.keeperPick,plan:S.plan,done:S.done,live:S.live,locked:S.locked,prev:S.prev||null};
+  m.state={keeperPick:S.keeperPick,plan:S.plan,done:S.done,live:S.live,locked:S.locked,prev:S.prev||null,cancelled:!!S.cancelled};
   pending={id:m.id,state:m.state};clearTimeout(pushT);pushT=setTimeout(pushState,250)}
 async function pushState(){if(!pending)return;if(pushing){pushT=setTimeout(pushState,250);return}
   const p=pending;pending=null;pushing=true;
@@ -715,7 +719,16 @@ function matchForm(m){m=m||{match_date:todayStr(),kickoff:"",opponent:"",home:tr
     <div class="field"><label>Waar</label><div class="seg"><button type="button" data-home="1" aria-pressed="${!!m.home}">Thuis</button><button type="button" data-home="0" aria-pressed="${!m.home}">Uit</button></div></div>
     <div class="row"><button class="btn primary" type="submit">Opslaan</button><button class="btn" type="button" id="mcancel">Annuleer</button></div>
     ${m.id?`<button type="button" class="linkbtn danger-link" data-mdel="${m.id}">${delArm==="m"+m.id?"Zeker? Tik nogmaals om deze wedstrijd te verwijderen":"Wedstrijd verwijderen"}</button>`:""}</form>`}
-function matchCard(m){
+async function setCancelled(id,val){const m=matches().find(x=>x.id===id);if(!m)return;
+  const st=Object.assign({},m.state||{},{cancelled:val});m.state=st;if(id===CUR)buildS();show(view,true);
+  try{await act("match_state",{match:id,state:st});toast(val?"Wedstrijd staat op afgelast":"Wedstrijd gaat toch door")}catch(e){toast(errText(e));DATA.rev=0}}
+function cancelledCard(m){const staff=isStaff()&&!m.closed;
+  return `<article class="q mcard cancelled${m.id===CUR?" cur":""}"><button type="button" class="q-head pick" data-pick="${m.id}" aria-pressed="${m.id===CUR}"><div class="q-title">${fmtDate(m.match_date)}${m.kickoff?`<small>${esc(m.kickoff)}</small>`:""}</div>
+    <div class="row"><span class="badge off">🚫 Afgelast</span><span class="chip ${m.home?"":"bench"}">${m.home?"Thuis":"Uit"}</span></div></button><div class="q-body">
+    <div class="mtitle"><span>${esc(matchTitle(m))}</span></div><p class="note">Deze wedstrijd gaat niet door en telt niet mee in de statistieken.</p>
+    ${staff?`<div class="row"><button type="button" class="btn" data-uncancel="${m.id}">${delArm==="uc"+m.id?"Zeker? Tik nogmaals":"Toch niet afgelast"}</button><button class="btn" type="button" data-medit="${m.id}">Wijzig</button></div>`:""}
+    ${agendaEdit===m.id?matchForm(m):""}</div></article>`}
+function matchCard(m){if(isCancelled(m))return cancelledCard(m);
   const t=todayStr(),c=attCounts(m),sc=score(m),isOpen=!!openAtt[m.id],staff=canEdit(m);
   const kids=m.closed?[]:myKids();
   let h=`<article class="q mcard${m.id===CUR?" cur":""}${m.closed?" closed":""}"><button type="button" class="q-head pick" data-pick="${m.id}" aria-pressed="${m.id===CUR}"><div class="q-title">${fmtDate(m.match_date)}${m.kickoff?`<small>${esc(m.kickoff)}</small>`:""}</div>
@@ -733,6 +746,7 @@ function matchCard(m){
     ${staff?`<p class="note">Tik op een naam om iemand op afwezig te zetten.</p>`:""}`;
   h+=`<div class="row"><button class="btn primary" type="button" data-goplan="${m.id}">Indeling ›</button>${feat("goals")&&((m.goals||[]).length||played(m))?`<button class="btn" type="button" data-gogoals="${m.id}">⚽ Doelpunten</button>`:""}
     ${staff?`<button class="btn" type="button" data-medit="${m.id}">Wijzig</button>`:""}${closeBtn(m)}
+    ${staff&&!(m.goals||[]).length&&!(m.state&&m.state.live&&m.state.live.elapsed>0)?`<button class="btn" type="button" data-cancel="${m.id}">${delArm==="ca"+m.id?"Zeker? Tik nogmaals":"🚫 Afgelast"}</button>`:""}
     ${m.closed&&isAdmin()?`<button type="button" class="btn" data-reopen="${m.id}">${delArm==="ro"+m.id?"Zeker?":"Heropenen"}</button>`:""}</div>`;
   if(agendaEdit===m.id)h+=matchForm(m);
   return h+`</div></article>`}
@@ -773,6 +787,8 @@ function renderAgenda(){
   el.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{openAtt[b.dataset.open]=!openAtt[b.dataset.open];renderAgenda()});
   el.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{const id=b.dataset.pick;if(id===CUR)return;selectMatch(id);renderAgenda();const m=curMatch();toast(`Alle tabs tonen nu ${fmtDate(m.match_date)}`)});
   bindClose(el);
+  el.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>{const id=b.dataset.cancel;if(delArm!=="ca"+id){arm("ca"+id,4000);renderAgenda();return}delArm=null;setCancelled(id,true)});
+  el.querySelectorAll("[data-uncancel]").forEach(b=>b.onclick=()=>{const id=b.dataset.uncancel;if(delArm!=="uc"+id){arm("uc"+id,4000);renderAgenda();return}delArm=null;setCancelled(id,false)});
   el.querySelectorAll("[data-goplan]").forEach(b=>b.onclick=()=>{selectMatch(b.dataset.goplan);show("plan")});
   el.querySelectorAll("[data-gogoals]").forEach(b=>b.onclick=()=>{selectMatch(b.dataset.gogoals);show("goals")});
   el.querySelectorAll("[data-medit]").forEach(b=>b.onclick=()=>{agendaEdit=b.dataset.medit;renderAgenda()});
@@ -796,7 +812,8 @@ async function reopenMatch(id){const m=matches().find(x=>x.id===id);if(!m)return
   try{await act("match_reopen",{match:id});toast("Wedstrijd heropend")}catch(e){m.closed=true;toast(errText(e));DATA.rev=0;show(view,true)}}
 function closeBtn(m){if(!m||m.closed||!isStaff()||m.match_date>todayStr())return "";
   return `<button type="button" class="btn closebtn" data-close="${m.id}">${delArm==="cl"+m.id?"Zeker? Daarna kan niemand meer iets wijzigen":"🔒 Wedstrijd afronden"}</button>`}
-function closedBar(m){if(!m||!m.closed)return "";
+function closedBar(m){if(isCancelled(m))return `<div class="card lockcard"><div class="q-title">🚫 Afgelast</div><div class="note">Deze wedstrijd gaat niet door. Hij telt niet mee in de speeltijd en de statistieken.</div></div>`;
+  if(!m||!m.closed)return "";
   return `<div class="card lockcard"><div class="lockrow"><div><div class="q-title">🔒 Afgerond</div><div class="note">${m.closed_by?"Door "+esc(m.closed_by)+" · ":""}alles staat vast en is alleen nog te bekijken.</div></div>
     ${isAdmin()?`<button type="button" class="btn" data-reopen="${m.id}">${delArm==="ro"+m.id?"Zeker?":"Heropenen"}</button>`:""}</div></div>`}
 function bindClose(el){
