@@ -351,6 +351,10 @@ table.g.ged td.m.lo{color:#e5484d}
 .mcard.cancelled{opacity:.75}
 .mcard.cancelled .mtitle span{text-decoration:line-through}
 .badge.off{background:#b42318}
+.xchip{display:inline-flex;align-items:center;gap:6px;border-style:dashed}
+.xdel{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 2px;opacity:.7}
+.xform{display:flex;flex-direction:column;gap:8px}
+.xk{display:flex;align-items:center;gap:8px;font-size:15px}
 </style>
 
 </head>
@@ -424,7 +428,7 @@ table.g.ged td.m.lo{color:#e5484d}
   <button type="button" class="btn big primary" id="updgo">↻ Vernieuwen</button><button type="button" class="linkbtn" id="updlater" style="margin:0 auto">Later</button></div></div>
 
 <script>
-const APP_VERSION="3.12.0";
+const APP_VERSION="3.13.0";
 const SB_URL="https://xvbxblezdewayrkidvrv.supabase.co", SB_KEY="sb_publishable_CqCiRFKwnTboZFvn4Aqoaw_b6nBgzgu";
 const NEW_HOME="https://sdw-wissels.vercel.app/";
 const PAGE_URL=location.hostname.endsWith("vercel.app")?location.origin+"/":NEW_HOME;
@@ -485,7 +489,9 @@ const curMatch=()=>matches().find(m=>m.id===CUR)||null;
 const myKids=()=>[];
 const loans=()=>(DATA&&DATA.loans)||[];
 const isGuest=id=>typeof id==="string"&&id.startsWith("g:");
-function nameOf(id){if(isGuest(id)){const l=loans().find(x=>x.gid===id);return l?(l.player_name.trim().split(/\s+/)[0]+" (gast)"):"Gast"}
+const isExtra=id=>typeof id==="string"&&id.startsWith("x:");
+function extraOf(id){for(const m of matches()){const x=((m.state&&m.state.extras)||[]).find(e=>e.id===id);if(x)return x}return null}
+function nameOf(id){if(isExtra(id)){const x=extraOf(id);return x?(x.name.trim().split(/\s+/)[0]+" (inval)"):"Invaller"}if(isGuest(id)){const l=loans().find(x=>x.gid===id);return l?(l.player_name.trim().split(/\s+/)[0]+" (gast)"):"Gast"}
   const pl=allPlayers();const p=pl.find(x=>x.id===id);if(!p)return "?";
   const parts=p.name.trim().split(/\s+/);let f=parts[0]||"?";f=f[0].toUpperCase()+f.slice(1);
   const dup=pl.some(o=>!o.gone&&o.id!==id&&(o.name.trim().split(/\s+/)[0]||"").toLowerCase()===f.toLowerCase());
@@ -496,10 +502,11 @@ function ensureCur(){if(!curMatch())CUR=pickDefault();if(!VIEW)ls.set(CURKEY,CUR
 function buildS(){const m=curMatch();if(!m){S=null;return}
   const st=m.state||{},set=settings();
   S={players:activePlayers().map(p=>({id:p.id,name:p.name,canKeep:p.canKeep!==false,present:m.attendance[p.id]!==false}))
-      .concat(loans().filter(l=>l.dir==="in"&&l.match_id===m.id&&l.status==="approved").map(l=>({id:l.gid,name:l.player_name,canKeep:false,present:m.attendance[l.gid]!==false,guest:true}))),
+      .concat(loans().filter(l=>l.dir==="in"&&l.match_id===m.id&&l.status==="approved").map(l=>({id:l.gid,name:l.player_name,canKeep:false,present:m.attendance[l.gid]!==false,guest:true})))
+      .concat((st.extras||[]).map(x=>({id:x.id,name:x.name,canKeep:!!x.canKeep,present:m.attendance[x.id]!==false,guest:true,extra:true}))),
     pair:(set.pair||[]).slice(0,2),fieldSize:set.fieldSize||6,subMode:set.subMode||"5min",pairEnd:+set.pairEnd||0,
     keeperPick:(st.keeperPick||[null,null,null,null]).slice(),plan:st.plan||null,done:(st.done||[]).slice(),
-    live:Object.assign({elapsed:0,startedAt:null,stopAt:null},st.live||{}),locked:!!st.locked,prev:st.prev||null,cancelled:!!st.cancelled}}
+    live:Object.assign({elapsed:0,startedAt:null,stopAt:null},st.live||{}),locked:!!st.locked,prev:st.prev||null,cancelled:!!st.cancelled,extras:(st.extras||[]).slice()}}
 function matchTitle(m){const me=DATA.team.name,op=m.opponent||"tegenstander";return m.home?`${me} – ${op}`:`${op} – ${me}`}
 function score(m){const g=m.goals||[];const w=g.filter(x=>x.side==="wij").length,z=g.filter(x=>x.side==="zij").length;return m.home?[w,z]:[z,w]}
 function played(m){if(isCancelled(m))return false;const t=todayStr();if(m.match_date<t)return true;const l=m.state&&m.state.live;return m.match_date===t&&((l&&l.elapsed>=END)||(m.goals||[]).length>0)}
@@ -507,7 +514,7 @@ function played(m){if(isCancelled(m))return false;const t=todayStr();if(m.match_
 /* planner state -> server */
 let pending=null,pushT=null,pushing=false;
 function save(){if(!canEdit()||!S)return;const m=curMatch();if(!m)return;localSeq++;
-  m.state={keeperPick:S.keeperPick,plan:S.plan,done:S.done,live:S.live,locked:S.locked,prev:S.prev||null,cancelled:!!S.cancelled};
+  m.state={keeperPick:S.keeperPick,plan:S.plan,done:S.done,live:S.live,locked:S.locked,prev:S.prev||null,cancelled:!!S.cancelled,extras:S.extras||[]};
   pending={id:m.id,state:m.state};clearTimeout(pushT);pushT=setTimeout(pushState,250)}
 async function pushState(){if(!pending)return;if(pushing){pushT=setTimeout(pushState,250);return}
   const p=pending;pending=null;pushing=true;
@@ -707,7 +714,7 @@ let agMenu=false;
 document.addEventListener("click",e=>{if(agMenu&&!e.target.closest(".menuwrap")){agMenu=false;if(view==="agenda")renderAgenda()}});
 let agendaEdit=null, openAtt={}, delArm=null;
 function arm(key,ms){delArm=key;setTimeout(()=>{if(delArm===key){delArm=null;show(view,true)}},ms||3000)}
-function attCounts(m){let y=0,n=0;activePlayers().forEach(p=>{if(m.attendance[p.id]===false)n++;else y++});return {y,n}}
+function attCounts(m){let y=0,n=0;activePlayers().concat((m.state&&m.state.extras)||[]).forEach(p=>{if(m.attendance[p.id]===false)n++;else y++});return {y,n}}
 function attSeg(m,pid,editable){const a=m.attendance[pid];
   if(!editable)return `<span class="attv ${a===true?"yes":a===false?"no":""}">${a===true?"✓ Ja":a===false?"✗ Nee":"?"}</span>`;
   return `<div class="seg att"><button type="button" data-att="${m.id}|${pid}|1" aria-pressed="${a===true}">Ja</button><button type="button" data-att="${m.id}|${pid}|0" aria-pressed="${a===false}">Nee</button></div>`}
@@ -741,7 +748,7 @@ function matchCard(m){if(isCancelled(m))return cancelledCard(m);
     if(staffM.length>1||absent.length)h+=`<div class="staffline">${staffM.map(x=>{const a=m.attendance["m:"+x.id]!==false;return `<span class="${a?"yes":"no"}">${a?"✓":"✗"} ${esc(x.name.split(/\s+/)[0])}</span>`}).join("")}</div>`}
   if(kids.length&&!played(m))h+=kids.map(k=>`<div class="kidrow"><span><b>Is ${esc(nameOf(k))} erbij?</b></span>${attSeg(m,k,true)}</div>`).join("");
   h+=`<div class="attsum"><span class="yes">✓ ${c.y}</span><span class="no">✗ ${c.n}</span><button type="button" class="linkbtn" data-open="${m.id}">${isOpen?"Verberg":"Wie is er?"}</button></div>`;
-  if(isOpen)h+=`<div class="chips attchips">${activePlayers().map(p=>{const a=m.attendance[p.id]!==false;
+  if(isOpen)h+=`<div class="chips attchips">${activePlayers().concat((m.state&&m.state.extras)||[]).map(p=>{const a=m.attendance[p.id]!==false;
       return staff?`<button type="button" class="chip-t" data-atog="${m.id}|${p.id}" aria-pressed="${a}">${a?"✓ ":"✗ "}${esc(nameOf(p.id))}</button>`:`<span class="chip${a?"":" bench"}">${a?"✓":"✗"} ${esc(nameOf(p.id))}</span>`}).join("")}</div>
     ${staff?`<p class="note">Tik op een naam om iemand op afwezig te zetten.</p>`:""}`;
   h+=`<div class="row"><button class="btn primary" type="button" data-goplan="${m.id}">Indeling ›</button>${feat("goals")&&((m.goals||[]).length||played(m))?`<button class="btn" type="button" data-gogoals="${m.id}">⚽ Doelpunten</button>`:""}
@@ -838,6 +845,7 @@ function noMatch(el){el.innerHTML=`<div class="summary"><div class="big">Nog gee
 
 /* ---------- indeling ---------- */
 const bChip=(id,cls,u)=>canEdit()?`<button type="button" class="chip tap ${cls}${isStar(id)?" star":""}" data-bswap="${id}" data-bu="${u}">${esc(nameOf(id))} <span aria-hidden="true">⇄</span></button>`:chip(id,cls);
+let xForm=false;
 function renderPlan(){
   const el=$("#v-plan");if(!S){noMatch(el);return}
   const staff=canEdit(),m=curMatch();
@@ -850,6 +858,12 @@ function renderPlan(){
     h+=`<div class="card"><div class="q-title">Wie is er?</div>
       <div class="chips">${S.players.map(x=>{const a=m.attendance[x.id];return `<button type="button" class="chip-t" data-pq="${x.id}" aria-pressed="${x.present}">${x.present?"✓ ":"✗ "}${esc(nameOf(x.id))}</button>`}).join("")}</div>
       <div class="note">Tik op een naam om iemand op afwezig te zetten. ${present.length} van ${S.players.length} aanwezig.</div>
+      ${S.extras.length?`<div class="chips">${S.extras.map(x=>`<span class="chip xchip">${esc(x.name)}${x.canKeep?" 🧤":""}<button type="button" class="xdel" data-xdel="${x.id}" aria-label="${esc(x.name)} weghalen">${delArm==="xd"+x.id?"Zeker?":"✕"}</button></span>`).join("")}</div>`:""}
+      ${xForm?`<form id="xform" class="xform"><input class="txt" id="xname" placeholder="Naam invaller" maxlength="30" autocomplete="off" required>
+        <label class="xk"><input type="checkbox" id="xkeep"> Mag keepen</label>
+        <div class="row"><button class="btn primary" type="submit">Toevoegen</button><button class="btn" type="button" id="xcancel">Annuleer</button></div></form>`
+        :`<button type="button" class="btn" id="xadd">+ Invaller toevoegen</button>`}
+      <div class="note">Een invaller hoort alleen bij deze wedstrijd en telt niet mee in de seizoensstatistieken.</div>
       <div class="q-title">Keepers kiezen</div>
       <div class="two">${[0,1,2,3].map(b=>`<div class="field"><label for="kq${b}">Kwart ${b+1} · ${b*10}–${b*10+10} min</label><select id="kq${b}" data-kq="${b}">${kOpts(b)}</select></div>`).join("")}</div>
       ${dupK?`<div class="note">Eén kind keept meer dan één kwart. Dat mag, de speeltijd wordt dan anders verdeeld.</div>`:""}
@@ -1029,6 +1043,14 @@ function bindPlan(el){
   el.querySelectorAll("[data-unloan]").forEach(b=>b.onclick=()=>undoLoan(+b.dataset.unloan));
   const ul=$("#unlock");if(ul)ul.onclick=()=>{S.locked=false;save();renderPlan();toast("Indeling losgemaakt")};
   el.querySelectorAll("[data-kq]").forEach(x=>x.onchange=()=>{S.keeperPick[+x.dataset.kq]=x.value||null;save();x.blur();renderPlan()});
+  {const on2=(id,f)=>{const x=$(id);if(x)x.onclick=f};
+    on2("#xadd",()=>{xForm=true;renderPlan();const i=$("#xname");if(i)i.focus()});
+    on2("#xcancel",()=>{xForm=false;renderPlan()});
+    const xf=$("#xform");if(xf)xf.onsubmit=e=>{e.preventDefault();const n=$("#xname").value.trim();if(!n)return;
+      const x={id:"x:"+Math.random().toString(36).slice(2,9),name:n,canKeep:$("#xkeep").checked};
+      curMatch().state=Object.assign({},curMatch().state||{},{extras:(S.extras||[]).concat(x)});xForm=false;buildS();save();renderPlan();toast(`${n} doet mee als invaller. Druk op Start voor de nieuwe indeling.`)};
+    el.querySelectorAll("[data-xdel]").forEach(b=>b.onclick=()=>{const id=b.dataset.xdel;if(delArm!=="xd"+id){arm("xd"+id,4000);renderPlan();return}delArm=null;
+      S.keeperPick=S.keeperPick.map(k=>k===id?null:k);curMatch().state=Object.assign({},curMatch().state||{},{extras:S.extras.filter(x=>x.id!==id),keeperPick:S.keeperPick});buildS();save();renderPlan();toast("Invaller weggehaald")})}
   el.querySelectorAll("[data-pq]").forEach(x=>x.onclick=()=>{const pl=S.players.find(y=>y.id===x.dataset.pq);
     if(pl.present&&S.keeperPick.includes(pl.id)){S.keeperPick=S.keeperPick.map(k=>k===pl.id?null:k);save()}setAtt(CUR,pl.id,!pl.present);});
   const c=$("#calc");if(c)c.onclick=()=>guardManual(()=>{generate("all");renderPlan();toast("Indeling berekend");const s=$(".summary");s&&s.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})});
