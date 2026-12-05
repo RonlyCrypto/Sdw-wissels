@@ -355,6 +355,7 @@ table.g.ged td.m.lo{color:#e5484d}
 .xdel{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 2px;opacity:.7}
 .xform{display:flex;flex-direction:column;gap:8px}
 .xk{display:flex;align-items:center;gap:8px;font-size:15px}
+.endbtn{width:100%;margin-top:10px;border-color:#b42318;color:#e5484d;font-weight:700}
 </style>
 
 </head>
@@ -428,7 +429,7 @@ table.g.ged td.m.lo{color:#e5484d}
   <button type="button" class="btn big primary" id="updgo">↻ Vernieuwen</button><button type="button" class="linkbtn" id="updlater" style="margin:0 auto">Later</button></div></div>
 
 <script>
-const APP_VERSION="3.13.0";
+const APP_VERSION="3.14.0";
 const SB_URL="https://xvbxblezdewayrkidvrv.supabase.co", SB_KEY="sb_publishable_CqCiRFKwnTboZFvn4Aqoaw_b6nBgzgu";
 const NEW_HOME="https://sdw-wissels.vercel.app/";
 const PAGE_URL=location.hostname.endsWith("vercel.app")?location.origin+"/":NEW_HOME;
@@ -1084,6 +1085,7 @@ function pauseClock(){const L=S.live;if(!L.startedAt)return;L.elapsed=matchMs();
 function adjust(d){const L=S.live;const ms=Math.max(0,Math.min(END,matchMs()+d));
   if(L.startedAt){L.elapsed=ms;L.startedAt=nowMs();L.stopAt=(Math.floor(ms/QMS)+1)*QMS}else L.elapsed=ms;lastMs=ms;save();renderLive()}
 function resetClock(){S.live={elapsed:0,startedAt:null,stopAt:null};lastMs=0;flashUntil=0;save();renderLive()}
+let endArm=false,endT=null;
 function renderLive(){
   const el=$("#v-live");if(!S){noMatch(el);return}
   const staff=canEdit();
@@ -1099,7 +1101,8 @@ function renderLive(){
     <div class="bar">${[0,1,2,3].map(b=>`<span><i style="width:${Math.max(0,Math.min(100,(ms-b*QMS)/QMS*100))}%"></i></span>`).join("")}</div>
     ${feat("goals")&&(curMatch().goals||[]).length?`<div class="phase">${esc(matchTitle(curMatch()))} · ${sc[0]} – ${sc[1]}</div>`:""}</div>`;
   if(staff)h+=`<div class="ctrl">${ended?"":running?`<button class="btn big" id="lpause" type="button">❚❚ Pauze</button>`
-    :`<button class="btn big primary" id="lstart" type="button">▶ ${ms===0?"Start wedstrijd":atBreak?`Start kwart ${q+1}`:"Verder"}</button>`}${feat("goals")?`<button class="btn big" id="lgoal" type="button">⚽ Doelpunt</button>`:""}</div>`;
+    :`<button class="btn big primary" id="lstart" type="button">▶ ${ms===0?"Start wedstrijd":atBreak?`Start kwart ${q+1}`:"Verder"}</button>`}${feat("goals")?`<button class="btn big" id="lgoal" type="button">⚽ Doelpunt</button>`:""}</div>
+    ${!ended&&ms>0?`<button class="btn endbtn" id="lend" type="button">${endArm?"Zeker? Tik nogmaals: klok naar 40:00":"⏹ Wedstrijd is afgelopen"}</button>`:""}`;
   const doneBtn=u=>S.done[u]?`<span class="tick">✓ Gedaan</span>`:staff?`<button class="btn" type="button" data-ldone="${u}">✓ Wissel gedaan</button>`:"";
   if(Date.now()<flashUntil&&flashU!=null){const c=changesAt(flashU);
     h+=`<div class="alert"><div class="h">Wissel nu!</div><div class="swline"><span class="in">↑ ${names(c.ins)}</span></div><div class="swline"><span class="out">↓ ${names(c.outs)}</span></div><div>${doneBtn(flashU)}</div></div>`}
@@ -1125,6 +1128,8 @@ function renderLive(){
   if(ended)h+=closeBtn(curMatch());
   el.innerHTML=h;bindMatchBar();bindClose(el);
   const b=(id,f)=>{const x=$(id);if(x)x.onclick=f};
+  b("#lend",()=>{if(!endArm){endArm=true;clearTimeout(endT);endT=setTimeout(()=>{endArm=false;renderLive()},4000);renderLive();return}
+    endArm=false;S.live={elapsed:END,startedAt:null,stopAt:END};for(let u=1;u<N;u++)if(changesAt(u).ins.length&&!S.done[u])S.done[u]=true;save();renderLive();toast("Wedstrijd afgelopen. De klok staat op 40:00.")});
   b("#lstart",startClock);b("#lpause",pauseClock);b("#lm",()=>adjust(-10000));b("#lp",()=>adjust(10000));b("#lgoal",()=>show("goals"));
   el.querySelectorAll("[data-pswap]").forEach(x=>x.onclick=()=>openPlayerSwap(x.dataset.pswap));
   el.querySelectorAll("[data-ldone]").forEach(x=>x.onclick=()=>{setDone(+x.dataset.ldone,true);flashUntil=0;flashU=null;renderLive();toast("Afgevinkt")});
